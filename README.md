@@ -1,36 +1,31 @@
-This is a bigger task, so I'll first check what this workspace has (libraries, GPU, model download access) to see how much I can run here versus give you as Colab-ready code.
+Colab: Runtime -> Change runtime type -> T4 GPU.
+Upload this folder (or git clone your repo), then run each line in a cell:
+!pip install -q -r requirements.txt
+!python 1_tokenizer_and_pipelines.py
+!python 2_baseline_tfidf.py
+!python 3_train_distilbert.py --epochs 2
+!python 4_compare.py
+!python test_api.py
 
-The baseline works end to end (a 280/60/60 split of 400 rows). Now I'll check the table formatting, using a placeholder DistilBERT file with dummy values in the scratch folder only.
+Your own dataset (CSV with a text column and a label column):
 
-The project is written, but the DistilBERT parts have not been run yet, so you have no real tokenizer output, pipeline results or training numbers. This workspace has no torch, transformers or fastapi, no GPU and no access to Hugging Face, and I can't install packages. Your assessment needs a demonstration, so you have to run those parts yourself on Google Colab (free GPU).
+!python 2_baseline_tfidf.py --csv data.csv --text-col review --label-col sentiment
+!python 3_train_distilbert.py --csv data.csv --text-col review --label-col sentiment
 
-What I tested here
+Without --csv, a 4,000-review sample of the public IMDB dataset is used.
 
-All 7 scripts pass a syntax check.
-The TF-IDF baseline runs end to end on a toy CSV, with a correct 70/15/15 split.
-The comparison table prints correctly, and I fixed a formatting bug in it.
-The toy numbers were only a code test, so none of them are in your files.
+Run the API locally
+!zip -r model.zip model        # in Colab, then download model.zip and unzip it next to app.py
+uvicorn app:app --reload
 
-Not run, and why: the tokenizer and pipelines script, DistilBERT training, and the FastAPI app. All of them need the missing libraries or model downloads.
+Open http://127.0.0.1:8000/docs and try POST /predict with {"text": "great movie"}. An empty or blank text returns HTTP 422.
 
-What is in the zip, by task item
-
-Your requirement	File
-Tokenizer tokens, input ids and attention mask for 2 sentences; sentiment and NER pipelines on 3 sentences each	1_tokenizer_and_pipelines.py
-Fine-tune with the Trainer API, 2 epochs, accuracy and macro F1 per epoch	3_train_distilbert.py
-One comparison table (accuracy, macro F1, training time, inference time)	2_baseline_tfidf.py and 4_compare.py
-POST /predict, model loaded once, empty text returns 422	app.py and test_api.py
-5 lines on BERT vs GPT, with the decision	README.md
-
-BERT vs GPT, in short: BERT is an encoder that reads the whole sentence in both directions. GPT is a decoder that predicts the next word. For classification and NER, which only need to understand existing text, I would use DistilBERT. It is smaller and faster, and it gives class probabilities directly. A GPT model would be larger and slower with no accuracy gain on a fixed-label task. The full 5 lines are in README.md.
-
-Your next steps
-
-Unzip the file and open Colab, then choose Runtime → Change runtime type → T4 GPU.
-Upload the folder and run the cells listed in README.md.
-Paste the table from 4_compare.py into the Results section of the README.
-Commit and push with clear messages. model/ is already in .gitignore, because the weights are about 250 MB and GitHub rejects files over 100 MB.
-
-Which dataset is "your dataset"? Without one, the scripts use a 4,000-review sample of the public IMDB dataset. If you have your own CSV, add --csv data.csv --text-col <name> --label-col <name> to the baseline and training commands.
-
-If you also want to run everything in this workspace next time, you can update your network settings to allow package installs. A new chat picks up that change; this one may not.
+Decisions
+Subset of data (4,000 rows): keeps training to a few minutes on a free GPU. Use --limit to change it.
+Three-way split: the validation set is used for the per-epoch metrics during training; the test set is only used once at the end, so the final numbers are not tuned on.
+Same split for both models: otherwise the comparison would not be fair.
+max_length 256, 2 epochs, learning rate 2e-5: common, safe defaults for DistilBERT fine-tuning.
+Metrics: accuracy and macro F1 (macro F1 treats every class equally, so it is not fooled by imbalanced classes).
+Model loaded once: app.py loads the model in the FastAPI lifespan startup, so requests do not pay the loading cost.
+422 for empty text: a Pydantic min_length=1 rule plus a blank-text check; FastAPI turns validation errors into HTTP 422.
+model/ is git-ignored: the weights are about 250 MB and GitHub rejects files over 100 MB. Re-create them with 3_train_distilbert.py.
